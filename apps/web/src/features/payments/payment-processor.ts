@@ -32,6 +32,10 @@ export interface WebhookProcessingResult {
   message: string;
   paymentId?: string;
   idempotentReplay?: boolean;
+  code?: string;
+  entitlementBound?: boolean;
+  refundId?: string;
+  queuedRequestId?: string | null;
 }
 
 export class PaymentWebhookProcessor {
@@ -150,6 +154,24 @@ export class PaymentWebhookProcessor {
           idempotencyResponse,
         });
 
+        // Capture-without-entitlement is an honest, visible finance work
+        // item — never a false success. The DB recorded a pending_provider
+        // refund row + audit event; the HTTP surface must say so.
+        if (result.code === 'ENTITLEMENT_NOT_BOUND' || result.entitlementBound === false) {
+          return {
+            success: true,
+            status: 200,
+            message:
+              'Payment captured but no support request was entitled; a pending-provider refund work item was recorded for human finance review.',
+            code: 'ENTITLEMENT_NOT_BOUND',
+            paymentId: result.paymentId,
+            entitlementBound: false,
+            refundId: result.refundId,
+            queuedRequestId: result.queuedRequestId ?? null,
+            idempotentReplay: result.idempotentReplay,
+          };
+        }
+
         return {
           success: true,
           status: 200,
@@ -157,6 +179,8 @@ export class PaymentWebhookProcessor {
             ? 'Webhook event already processed (idempotent replay)'
             : 'Payment captured and balanced double-entry ledger entries posted',
           paymentId: result.paymentId,
+          entitlementBound: true,
+          queuedRequestId: result.queuedRequestId ?? null,
           idempotentReplay: result.idempotentReplay,
         };
       } catch (err: any) {

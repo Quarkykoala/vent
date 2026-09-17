@@ -29,6 +29,7 @@ export interface WorkerCycleReport {
 
 const STALE_PRESENCE_SECONDS = 30;
 const STALE_UNPAID_ORDER_MINUTES = 60;
+const STALE_QUEUED_REQUEST_MINUTES = 30;
 
 async function runJob(
   job: string,
@@ -62,6 +63,7 @@ export class OperationsWorker {
     const jobs: JobResult[] = [];
 
     jobs.push(await runJob('expire_offers', () => this.expireOffers()));
+    jobs.push(await runJob('expire_queued_requests', () => this.expireQueuedRequests()));
     jobs.push(await runJob('sweep_stale_presence', () => this.sweepStalePresence()));
     jobs.push(await runJob('enforce_session_cap', () => this.enforceSessionCap()));
     jobs.push(await runJob('reconcile_payments', () => this.reconcilePayments()));
@@ -90,6 +92,25 @@ export class OperationsWorker {
       if (data?.success) changed += 1;
     }
     return { changed, details: { due: (due ?? []).length, failures } };
+  }
+
+  /**
+   * Queued requests that never got matched (listener supply gap, abandoned
+   * checkout recovery, worker outage) expire back to a terminal state so the
+   * queue stays honest. Idempotent: the RPC only moves rows still in `queued`
+   * past the cutoff, and a re-run finds nothing new. Read-only in the
+   * money/clinical sense — no payment, ledger, or safety row is touched.
+   */
+  private async expireQueuedRequests(): Promise<{ changed: number; details?: Record<string, unknown> }> {
+    const raw = this.admin as any;
+    const { data, error } = await raw.rpc('atomic_expire_queued_requests', {
+      p_older_than_minutes: STALE_QUEUED_REQUEST_MINUTES,
+    });
+    if (error) throw new Error(`atomic_expire_queued_requests failed: ${error.message}`);
+    if (data && data.success === false) {
+      throw new Error(`atomic_expire_queued_requests refused: ${data.error ?? data.code}`);
+    }
+    return { changed: data?.expired_count ?? 0, details: { expired: data?.expired_count ?? 0 } };
   }
 
   /** Available listeners whose heartbeat went stale become offline. */

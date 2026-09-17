@@ -7,29 +7,51 @@ import {
 } from '@/features/payments/razorpay-refunds';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
+type DerivedRefundFacts =
+  | { eligible: true; durationSeconds: number; failureReason: RefundFailureReason }
+  | { eligible: false; durationSeconds: number; code: 'FULL_SESSION_SERVED'; rationale: string };
+
 function deriveRefundFacts(
   requestState: string,
   session: { state: string; duration_seconds: number | null; end_reason: string | null } | null
-): { durationSeconds: number; failureReason: RefundFailureReason } | null {
+): DerivedRefundFacts | null {
   if (!session) {
     if (['technical_failed', 'expired', 'cancelled'].includes(requestState)) {
-      return { durationSeconds: 0, failureReason: 'no_connection' };
+      return { eligible: true, durationSeconds: 0, failureReason: 'no_connection' };
     }
     return null;
   }
 
   const durationSeconds = Math.max(0, session.duration_seconds ?? 0);
   if (session.state === 'safety_ended' || session.end_reason === 'safety_escalation') {
-    return { durationSeconds, failureReason: 'safety_ended' };
+    return { eligible: true, durationSeconds, failureReason: 'safety_ended' };
+  }
+  // A duration-capped session ran its full course: the service was delivered
+  // in full, so there is no shortfall to compensate. This is an explicit
+  // ineligibility (400 + rationale), never a 409-evidence gap.
+  if (session.end_reason === 'duration_cap') {
+    return {
+      eligible: false,
+      durationSeconds,
+      code: 'FULL_SESSION_SERVED',
+      rationale:
+        'The session ran to the full duration cap, so the complete service was delivered: no automatic refund.',
+    };
   }
   if (session.end_reason === 'technical_failure' || session.end_reason === 'listener_left') {
-    return { durationSeconds, failureReason: 'technical_interruption' };
+    return { eligible: true, durationSeconds, failureReason: 'technical_interruption' };
   }
-  if (session.end_reason === 'user_left' || session.end_reason === 'normal_completion') {
-    return { durationSeconds, failureReason: 'user_ended_voluntary' };
+  // Voluntary departures end any refund claim: the user chose to leave
+  // (user_left) or dropped and did not return (user_disconnected).
+  if (
+    session.end_reason === 'user_left' ||
+    session.end_reason === 'user_disconnected' ||
+    session.end_reason === 'normal_completion'
+  ) {
+    return { eligible: true, durationSeconds, failureReason: 'user_ended_voluntary' };
   }
   if (session.state === 'failed') {
-    return { durationSeconds, failureReason: durationSeconds === 0 ? 'no_connection' : 'technical_interruption' };
+    return { eligible: true, durationSeconds, failureReason: durationSeconds === 0 ? 'no_connection' : 'technical_interruption' };
   }
   return null;
 }
@@ -108,6 +130,17 @@ export async function POST(req: NextRequest) {
           code: 'REFUND_EVIDENCE_INCOMPLETE',
         },
         { status: 409 }
+      );
+    }
+    if (!canonicalFacts.eligible) {
+      return NextResponse.json(
+        {
+          error: 'Session not eligible for automatic refund according to policy',
+          code: canonicalFacts.code,
+          rationale: canonicalFacts.rationale,
+          canonicalDurationSeconds: canonicalFacts.durationSeconds,
+        },
+        { status: 400 }
       );
     }
 

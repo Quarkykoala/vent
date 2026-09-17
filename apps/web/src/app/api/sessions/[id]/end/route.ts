@@ -11,12 +11,14 @@ export async function POST(
     const { id } = await params;
     const json = await req.json().catch(() => ({}));
 
-    // Only approved end reasons are persisted; a client cannot invent lifecycle
-    // vocabulary that reporting and safety review would then have to interpret.
-    // Validated before authentication: it is a pure input check and it keeps a
-    // malformed request away from the database entirely.
+    // Canonical session end reasons (7). Validated before authentication:
+    // it is a pure input check and it keeps a malformed request away from
+    // the database entirely. The allowlist matches the DB CHECK constraint
+    // sessions_end_reason_check and the atomic_end_session guard.
     const ALLOWED_END_REASONS = [
       'normal_completion',
+      'user_left',
+      'listener_left',
       'user_disconnected',
       'technical_failure',
       'safety_escalation',

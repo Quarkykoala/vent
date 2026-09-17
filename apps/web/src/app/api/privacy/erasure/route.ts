@@ -27,18 +27,30 @@ export async function POST(req: NextRequest) {
 
     // Cross-system deletion cannot be one ACID transaction. Persist the Auth ID
     // before PostgreSQL pseudonymisation removes it so a failed Auth purge can
-    // be retried safely and truthfully.
-    const { data: existingJob, error: jobReadErr } = await rawClient
-      .from('privacy_erasure_jobs')
-      .select('*')
-      .eq('user_id', userId)
-      .maybeSingle();
-    if (jobReadErr) {
-      return NextResponse.json({ error: jobReadErr.message }, { status: 500 });
+    // be retried safely and truthfully. The jobs table lands in the merge-gate
+    // chain; without it, erasure runs directly through the atomic RPC.
+    let existingJob: any = null;
+    let jobsTablePresent = true;
+    {
+      const { data, error: jobReadErr } = await rawClient
+        .from('privacy_erasure_jobs')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (jobReadErr) {
+        if (/Could not find the table|relation .* does not exist|schema cache/i.test(jobReadErr.message ?? '')) {
+          jobsTablePresent = false;
+        } else {
+          return NextResponse.json({ error: jobReadErr.message }, { status: 500 });
+        }
+      } else {
+        existingJob = data;
+      }
     }
 
     let job = existingJob as any;
-    if (!job) {
+    let scrubAuthUserId: string | null = null;
+    if (!job && jobsTablePresent) {
       const { data: userRow, error: userErr } = await adminClient
         .from('users')
         .select('id, auth_user_id, status')
@@ -62,6 +74,61 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: createErr?.message || 'Failed to create erasure job' }, { status: 500 });
       }
       job = createdJob;
+    }
+
+    // Without the jobs table there is no durable cross-system record: run
+    // the atomic scrub, then purge Auth inline, and report truthfully.
+    if (!jobsTablePresent) {
+      const { data: userRow, error: userErr } = await adminClient
+        .from('users')
+        .select('id, auth_user_id, status')
+        .eq('id', userId)
+        .maybeSingle();
+      if (userErr || !userRow) {
+        return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      }
+      scrubAuthUserId = (userRow as any).auth_user_id as string;
+
+      const { data: result, error } = await rawClient.rpc('atomic_dpdp_user_erasure', {
+        p_user_id: userId,
+        p_actor_id: session.userId,
+        p_actor_role: session.role,
+      });
+      if (error) {
+        return NextResponse.json({
+          error: error.message,
+          status: 'erasure_db_retry_required',
+          dbScrubbed: false,
+          authPurged: false,
+          retryable: true,
+        }, { status: 500 });
+      }
+      if (!result?.success && result?.code !== 'ALREADY_ERASED') {
+        const status = result?.code === 'ACTIVE_SESSION_EXISTS' ? 409 : result?.code === 'USER_NOT_FOUND' ? 404 : 400;
+        return NextResponse.json({ error: result?.error || 'Erasure failed', code: result?.code }, { status });
+      }
+      const oldAuthUserId = (result?.auth_user_id as string | undefined) ?? scrubAuthUserId;
+      const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(oldAuthUserId);
+      const authAlreadyAbsent = Boolean(authDeleteError?.message && /not found|does not exist/i.test(authDeleteError.message));
+      if (authDeleteError && !authAlreadyAbsent) {
+        return NextResponse.json({
+          userId,
+          status: 'erasure_partial_failure',
+          dbScrubbed: true,
+          authPurged: false,
+          retryable: true,
+          error: 'Application data was scrubbed, but the authentication identity could not yet be purged.',
+        }, { status: 502 });
+      }
+      return NextResponse.json({
+        userId,
+        status: 'erasure_completed',
+        dbScrubbed: true,
+        authPurged: true,
+        retainedCategories: ['pseudonymized_financial_and_audit_records_required_for_legal_or_financial_obligations'],
+        message: 'Erasure completed. Authentication identity was purged and the application record was pseudonymized; required financial/audit records remain non-identifying.',
+        erasedAt: new Date().toISOString(),
+      }, { status: 200 });
     }
 
     if (job.status === 'completed') {

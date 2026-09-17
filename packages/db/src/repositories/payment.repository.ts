@@ -89,7 +89,15 @@ export class PaymentRepository {
     currency: string;
     idempotencyKey: string;
     idempotencyResponse: any;
-  }): Promise<{ success: boolean; paymentId: string; idempotentReplay?: boolean }> {
+  }): Promise<{
+    success: boolean;
+    paymentId: string;
+    idempotentReplay?: boolean;
+    code?: string;
+    entitlementBound?: boolean;
+    refundId?: string;
+    queuedRequestId?: string | null;
+  }> {
     const rawClient = this.client as any;
     const { data, error } = await rawClient.rpc('atomic_capture_payment_webhook', {
       p_provider_order_id: params.providerOrderId,
@@ -112,6 +120,11 @@ export class PaymentRepository {
       success: true,
       paymentId: data.payment_id,
       idempotentReplay: data.idempotent_replay || false,
+      code: data.code ?? undefined,
+      entitlementBound:
+        typeof data.entitlement_bound === 'boolean' ? data.entitlement_bound : undefined,
+      refundId: data.refund_id ?? undefined,
+      queuedRequestId: data.queued_request_id ?? null,
     };
   }
 

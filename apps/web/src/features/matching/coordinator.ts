@@ -26,6 +26,8 @@ export interface MatchAttemptResult {
   listenerId?: string;
   expiresAt?: string;
   score?: number;
+  /** Present when the request's service_tier filtered every candidate out. */
+  tierMismatch?: boolean;
 }
 
 interface ActiveReservationRow {
@@ -115,9 +117,15 @@ export class MatchingCoordinator {
       };
     }
 
-    const candidates = await this.loadCandidates();
+    const candidates = await this.loadCandidates(request.service_tier);
     const blocked = await this.loadBlockedListenerUserIds(request.user_id);
     const previousRatings = await this.loadPreviousRatings(request.user_id);
+
+    // service_tier equality hard filter: a 'listener' request must never
+    // consume 'counsellor' supply (and vice versa). Candidates that miss the
+    // request tier are dropped before scoring; the matcher itself stays
+    // tier-agnostic so its unit contract is unchanged.
+    const tierEligible = candidates.filter((c) => c.tier === request.service_tier);
 
     const selection = findBestMatch(
       {
@@ -127,15 +135,21 @@ export class MatchingCoordinator {
         language: request.language,
         previousRatings,
       },
-      candidates,
+      tierEligible,
       blocked
     );
 
     if (!selection) {
+      const tierMismatch =
+        tierEligible.length === 0 &&
+        candidates.some((c) => c.tier !== request.service_tier);
       return {
         status: 'no_candidates',
         requestId,
-        message: 'No eligible listener currently available',
+        message: tierMismatch
+          ? `No eligible listener currently available for service tier: ${request.service_tier}`
+          : 'No eligible listener currently available',
+        ...(tierMismatch ? { tierMismatch: true as const } : {}),
       };
     }
 
@@ -182,6 +196,7 @@ export class MatchingCoordinator {
   private async verifyPaymentEntitlement(request: {
     id: string;
     user_id: string;
+    service_tier: string;
     payment_order_id: string | null;
   }): Promise<{ ok: boolean; message?: string }> {
     const { data, error } = await (this.adminClient as any)
@@ -222,16 +237,24 @@ export class MatchingCoordinator {
     return (data as unknown as ActiveReservationRow) ?? null;
   }
 
-  private async loadCandidates(): Promise<ListenerCandidate[]> {
+  private async loadCandidates(requestTier?: string): Promise<ListenerCandidate[]> {
     const raw = this.adminClient as any;
     const now = Date.now();
 
-    const { data: profileRows, error: profileErr } = await raw
+    // service_tier hard filter at the query layer as well as in memory: the
+    // request tier is known before candidates load, so restrict the profile
+    // scan to that tier. The in-memory filter in attemptMatch stays as the
+    // second guard (defense in depth against stale/defaulted tier values).
+    let profileQuery = raw
       .from('listener_profiles')
       .select(
-        'id, user_id, status, languages, topics, training_expires_at, listener_presence ( state, heartbeat_at, available_since )'
+        'id, user_id, status, tier, languages, topics, training_expires_at, listener_presence ( state, heartbeat_at, available_since )'
       )
       .eq('status', 'active');
+    if (requestTier === 'listener' || requestTier === 'counsellor') {
+      profileQuery = profileQuery.eq('tier', requestTier);
+    }
+    const { data: profileRows, error: profileErr } = await profileQuery;
     if (profileErr) {
       throw new Error(`Failed to load listener candidates: ${profileErr.message}`);
     }
@@ -274,6 +297,7 @@ export class MatchingCoordinator {
         listenerId: row.id,
         userId: row.user_id,
         status: row.status,
+        tier: row.tier ?? 'listener',
         languages: row.languages ?? [],
         topics: row.topics ?? [],
         presenceState: (presence?.state ?? ListenerPresenceState.OFFLINE) as ListenerCandidate['presenceState'],

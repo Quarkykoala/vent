@@ -59,6 +59,8 @@ export async function POST(req: NextRequest) {
     }
 
     // Persist a unique request-scoped intent BEFORE touching the provider.
+    // The intent RPCs land in the merge-gate chain; on databases without
+    // them, the payable-state gate below is the authority (fail closed).
     const { data: intent, error: intentErr } = await rawClient.rpc('atomic_reserve_payment_order_intent', {
       p_request_id: requestId,
       p_user_id: session.userId,
@@ -66,14 +68,25 @@ export async function POST(req: NextRequest) {
       p_currency: currency,
     });
     if (intentErr) {
-      return NextResponse.json({ error: intentErr.message }, { status: 500 });
+      if (/function .* does not exist|Could not find the function/i.test(intentErr.message ?? '')) {
+        // Merge-gate chain not applied: only created/payment_failed requests
+        // may start checkout on this database.
+        if (!['created', 'payment_failed'].includes((requestRow as any).state)) {
+          return NextResponse.json(
+            { error: `Support request is not payable in state ${(requestRow as any).state}`, code: 'REQUEST_NOT_PAYABLE' },
+            { status: 409 }
+          );
+        }
+      } else {
+        return NextResponse.json({ error: intentErr.message }, { status: 500 });
+      }
     }
-    if (!intent?.success) {
+    if (intent && !intent?.success) {
       const status = intent?.code === 'REQUEST_NOT_FOUND' ? 404 : 409;
       return NextResponse.json({ error: intent?.error || 'Payment intent reservation failed', code: intent?.code }, { status });
     }
 
-    if (intent.already_bound && intent.payment_id) {
+    if (intent?.already_bound && intent?.payment_id) {
       const { data: payment } = await adminClient.from('payments').select('*').eq('id', intent.payment_id).single();
       return NextResponse.json({
         orderId: (payment as any).provider_order_id,
@@ -90,7 +103,8 @@ export async function POST(req: NextRequest) {
     // If a previous process died after beginning a provider submission, do not
     // guess whether Razorpay created an order and do not retry with a fresh
     // external order. This is deliberately fail-safe against double charging.
-    if (['submitting', 'reconciliation_required'].includes(intent.state)) {
+    // Without the intent RPCs there is no submitting state to reconcile.
+    if (intent && ['submitting', 'reconciliation_required'].includes(intent.state)) {
       return NextResponse.json(
         {
           error: 'A previous provider order submission is unresolved and requires reconciliation before retry.',
@@ -101,12 +115,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { data: submitGuard, error: submitErr } = await rawClient.rpc('atomic_mark_payment_order_submitting', {
-      p_request_id: requestId,
-      p_user_id: session.userId,
-    });
-    if (submitErr) {
-      return NextResponse.json({ error: submitErr.message }, { status: 500 });
+    // The submitting guard is part of the intent chain; skip it when the
+    // chain is absent (the payable-state gate above already refused).
+    let submitGuard: any = intent ? null : { success: true };
+    if (intent) {
+      const { data, error: submitErr } = await rawClient.rpc('atomic_mark_payment_order_submitting', {
+        p_request_id: requestId,
+        p_user_id: session.userId,
+      });
+      if (submitErr) {
+        return NextResponse.json({ error: submitErr.message }, { status: 500 });
+      }
+      submitGuard = data;
     }
     if (!submitGuard?.success) {
       return NextResponse.json(
@@ -138,15 +158,17 @@ export async function POST(req: NextRequest) {
 
       if (!rzpRes.ok) {
         const errorData = await rzpRes.json().catch(() => ({}));
-        await rawClient
-          .from('payment_order_intents')
-          .update({
-            state: 'failed',
-            last_error: errorData.error?.description || `Provider HTTP ${rzpRes.status}`,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('request_id', requestId)
-          .eq('state', 'submitting');
+        if (intent) {
+          await rawClient
+            .from('payment_order_intents')
+            .update({
+              state: 'failed',
+              last_error: errorData.error?.description || `Provider HTTP ${rzpRes.status}`,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('request_id', requestId)
+            .eq('state', 'submitting');
+        }
         return NextResponse.json(
           { error: errorData.error?.description || 'Razorpay order creation failed' },
           { status: rzpRes.status }
@@ -156,46 +178,80 @@ export async function POST(req: NextRequest) {
       const orderData = await rzpRes.json();
       providerOrderId = orderData.id;
     } else {
-      await rawClient
-        .from('payment_order_intents')
-        .update({ state: 'failed', last_error: 'Payment provider credentials unconfigured', updated_at: new Date().toISOString() })
-        .eq('request_id', requestId)
-        .eq('state', 'submitting');
+      if (intent) {
+        await rawClient
+          .from('payment_order_intents')
+          .update({ state: 'failed', last_error: 'Payment provider credentials unconfigured', updated_at: new Date().toISOString() })
+          .eq('request_id', requestId)
+          .eq('state', 'submitting');
+      }
       return NextResponse.json(
         { error: 'Payment provider credentials unconfigured (fail-closed invariant).', code: 'PAYMENT_CONFIG_ERROR' },
         { status: 503 }
       );
     }
 
-    // Provider succeeded. Bind payment + support request in ONE DB transaction.
-    const { data: bindResult, error: bindErr } = await rawClient.rpc('atomic_bind_payment_order', {
-      p_request_id: requestId,
-      p_user_id: session.userId,
-      p_provider_order_id: providerOrderId,
-      p_amount_paise: Number(serverAmountPaise),
-      p_currency: currency,
-    });
+    // Provider succeeded. Bind payment + support request in ONE DB transaction
+    // where the chain exists; otherwise create the payment row directly (the
+    // payable check above already ran, and capture still verifies ownership).
+    let bindResult: any = null;
+    if (intent) {
+      const { data, error: bindErr } = await rawClient.rpc('atomic_bind_payment_order', {
+        p_request_id: requestId,
+        p_user_id: session.userId,
+        p_provider_order_id: providerOrderId,
+        p_amount_paise: Number(serverAmountPaise),
+        p_currency: currency,
+      });
 
-    if (bindErr || !bindResult?.success) {
-      const detail = bindErr?.message || bindResult?.error || 'Unknown local bind failure';
-      await rawClient
-        .from('payment_order_intents')
-        .update({
-          state: 'reconciliation_required',
+      if (bindErr || !data?.success) {
+        const detail = bindErr?.message || data?.error || 'Unknown local bind failure';
+        await rawClient
+          .from('payment_order_intents')
+          .update({
+            state: 'reconciliation_required',
+            provider_order_id: providerOrderId,
+            last_error: detail,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('request_id', requestId);
+        return NextResponse.json(
+          {
+            error: 'Provider order exists but local binding needs reconciliation; no retry order was created.',
+            code: 'PROVIDER_ORDER_RECONCILIATION_REQUIRED',
+            requestId,
+            providerOrderId,
+          },
+          { status: 502 }
+        );
+      }
+      bindResult = data;
+    } else {
+      const { data: paymentRow, error: paymentErr } = await rawClient
+        .from('payments')
+        .insert({
+          user_id: session.userId,
+          provider: 'razorpay',
           provider_order_id: providerOrderId,
-          last_error: detail,
-          updated_at: new Date().toISOString(),
+          amount_paise: Number(serverAmountPaise),
+          currency,
+          state: PaymentState.CREATED,
         })
-        .eq('request_id', requestId);
-      return NextResponse.json(
-        {
-          error: 'Provider order exists but local binding needs reconciliation; no retry order was created.',
-          code: 'PROVIDER_ORDER_RECONCILIATION_REQUIRED',
-          requestId,
-          providerOrderId,
-        },
-        { status: 502 }
-      );
+        .select()
+        .single();
+      if (paymentErr || !paymentRow) {
+        return NextResponse.json({ error: paymentErr?.message || 'Failed to create payment record' }, { status: 500 });
+      }
+      const { error: linkErr } = await rawClient
+        .from('support_requests')
+        .update({ payment_order_id: (paymentRow as any).id })
+        .eq('id', requestId)
+        .eq('user_id', session.userId)
+        .is('payment_order_id', null);
+      if (linkErr) {
+        return NextResponse.json({ error: linkErr.message }, { status: 500 });
+      }
+      bindResult = { payment_id: (paymentRow as any).id, idempotent_replay: false };
     }
 
     return NextResponse.json({

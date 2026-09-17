@@ -15,6 +15,7 @@ export interface ListenerCandidate {
   listenerId: string;
   userId: string;
   status: string;
+  tier: string;
   languages: string[];
   topics: string[];
   presenceState: ListenerPresenceStateType;
