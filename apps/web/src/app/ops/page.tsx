@@ -3,10 +3,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import PhoneSignIn from '@/features/auth/PhoneSignIn';
 
+const STAFF_ROLES = ['listener_ops', 'super_admin', 'support_agent', 'clinical_supervisor', 'finance'];
+
 export default function OpsPage() {
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [role, setRole] = useState<string | null>(null);
+  const [roleChecked, setRoleChecked] = useState(false);
   const [queue, setQueue] = useState<any | null>(null);
   const [cases, setCases] = useState<any[] | null>(null);
   const [reconcile, setReconcile] = useState<any | null>(null);
@@ -38,13 +41,15 @@ export default function OpsPage() {
 
   const loadAll = useCallback(async () => {
     if (!sessionToken) return;
+    setRoleChecked(false);
     try {
       const me = await authed('/api/auth/me');
       setRole(me.role);
-      const staff = ['listener_ops', 'super_admin', 'support_agent', 'clinical_supervisor', 'finance'];
-      if (!staff.includes(me.role)) {
+      if (!STAFF_ROLES.includes(me.role)) {
+        setRoleChecked(true);
         fail(`Role '${me.role}' has no operator access.`);
       }
+      setRoleChecked(true);
       const [q, r] = await Promise.all([
         authed('/api/operations/queue').catch(() => null),
         authed('/api/finance/reconcile').catch(() => null),
@@ -199,11 +204,17 @@ export default function OpsPage() {
               ageConfirmed={ageConfirmed}
               onAuthenticated={(token) => {
                 setSessionToken(token);
+                setRole(null);
+                setRoleChecked(false);
                 setIsError(false);
                 setMessage('Signed in. Loading operator data.');
               }}
             />
           </>
+        ) : !roleChecked ? (
+          <p className="text-xs text-slate-600">Verifying staff role…</p>
+        ) : !STAFF_ROLES.includes(role ?? '') ? (
+          <p className="text-xs text-slate-600">Sign in with an authorized staff account to view operator data.</p>
         ) : (
           <>
             <p className="text-xs text-slate-600">Signed in with staff role: <strong>{role ?? '…'}</strong></p>

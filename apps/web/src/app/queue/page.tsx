@@ -65,6 +65,7 @@ function QueueContent() {
   const [status, setStatus] = useState<QueueStatus | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
+  const [matching, setMatching] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const loadStatus = useCallback(async () => {
@@ -91,7 +92,8 @@ function QueueContent() {
   }, [sessionToken, requestId]);
 
   const triggerMatch = useCallback(async () => {
-    if (!sessionToken || !requestId) return;
+    if (!sessionToken || !requestId || matching) return;
+    setMatching(true);
     try {
       const res = await fetch(`/api/support-requests/${requestId}/match`, {
         method: 'POST',
@@ -101,8 +103,10 @@ function QueueContent() {
       await loadStatus();
     } catch {
       await loadStatus();
+    } finally {
+      setMatching(false);
     }
-  }, [sessionToken, requestId, loadStatus]);
+  }, [sessionToken, requestId, loadStatus, matching]);
 
   useEffect(() => {
     if (!sessionToken || !requestId) return;
@@ -183,9 +187,10 @@ function QueueContent() {
             <button
               type="button"
               onClick={triggerMatch}
-              className="mt-2 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              disabled={matching}
+              className="mt-2 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Check for a match now
+              {matching ? 'Checking for a match…' : 'Check for a match now'}
             </button>
           </div>
         )}

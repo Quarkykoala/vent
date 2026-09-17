@@ -17,9 +17,7 @@ export function DisclaimerBanner() {
         </div>
 
         <div className="flex flex-wrap justify-center items-center gap-x-6 gap-y-2 pt-2 border-t border-slate-200 text-slate-600 font-medium">
-          <span>🔒 Strict Zero-Recording & Zero-Transcript Guarantee</span>
-          <span>•</span>
-          <span>🇮🇳 Regulated Under DPDP Act 2023 & India IT Act</span>
+          <span>🔒 Audio-only by design; no recording or transcripts in the app — provider-level verification pending</span>
           <span>•</span>
           <span>🔞 18+ Adults Only</span>
           <span>•</span>
@@ -29,7 +27,7 @@ export function DisclaimerBanner() {
         </div>
 
         <div className="text-slate-400 text-[11px] pt-2">
-          © {new Date().getFullYear()} Venterr India. All rights reserved. Transparent fixed pricing (₹199 / ₹399 / ₹599) with automated technical failure refund protection.
+          © {new Date().getFullYear()} Venterr India. All rights reserved. Fixed 20-minute session ₹199. Refunds reviewed by support; ledger posts only on provider settlement.
         </div>
       </div>
     </footer>

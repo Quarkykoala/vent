@@ -161,6 +161,37 @@ export default function HistoryPage() {
     }
   }
 
+  async function handleBlock(sessionId: string) {
+    if (!sessionToken || busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}/block`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${sessionToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({}),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(body?.error || 'Could not block this listener.');
+      }
+      setIsError(false);
+      setMessage(
+        body?.idempotentReplay
+          ? 'Listener already blocked (idempotent replay). Future matching excluded.'
+          : 'Listener blocked. Future matching excluded.'
+      );
+    } catch (err: any) {
+      setIsError(true);
+      setMessage(err.message || 'Could not block this listener.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function toggleTag(tag: string) {
     setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   }
@@ -223,6 +254,14 @@ export default function HistoryPage() {
                         </button>
                       )}
                       {s.rated && <p className="mt-2 font-semibold text-emerald-700">Rated. Thank you.</p>}
+                      <button
+                        type="button"
+                        onClick={() => handleBlock(s.id)}
+                        disabled={busy}
+                        className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Block listener
+                      </button>
                       {ratingSession === s.id && (
                         <div className="mt-2 space-y-2 rounded-lg bg-slate-50 p-3">
                           <div className="flex gap-1">
