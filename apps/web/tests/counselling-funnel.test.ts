@@ -237,6 +237,143 @@ describe('Package 9 — Counselling Funnel, Partner Transfer & Consent Invariant
     expect(transferData.partnerPayload.category).toBe('stress_management');
   });
 
+  it('DENY: cross-user transfer changes nothing and leaks no contact', async () => {
+    const { data: victim } = await (admin.from('counselling_referrals' as any) as any).insert({
+      session_id: sessionId,
+      user_id: userAId,
+      referred_by_listener_id: listenerProfileId,
+      partner_id: partnerId,
+      category: 'stress_management',
+      state: 'accepted',
+      user_consented: true,
+      consented_contact: '+919876543210',
+    }).select().single();
+    const victimId = (victim as any).id;
+
+    const attack = new NextRequest(`http://localhost:3000/api/counselling/referral/${victimId}/transfer`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${userBJwt}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+    const attackRes = await transferReferralHandler(attack, { params: Promise.resolve({ id: victimId }) });
+    expect(attackRes.status).toBe(403);
+    const attackBody = await attackRes.json();
+    expect(JSON.stringify(attackBody)).not.toContain('+919876543210');
+
+    const { data: after } = await admin.from('counselling_referrals' as any).select('*').eq('id', victimId).single();
+    expect((after as any).state).toBe('accepted');
+    expect((after as any).consented_contact).toBe('+919876543210');
+
+    await (admin.from('counselling_referrals' as any) as any).delete().eq('id', victimId);
+  });
+
+  it('DENY: transfer without a consented contact refuses with consent required', async () => {
+    const { data: noContact } = await (admin.from('counselling_referrals' as any) as any).insert({
+      session_id: sessionId,
+      user_id: userAId,
+      referred_by_listener_id: listenerProfileId,
+      partner_id: partnerId,
+      category: 'stress_management',
+      state: 'accepted',
+      user_consented: true,
+      consented_contact: null,
+    }).select().single();
+    const refId = (noContact as any).id;
+
+    const req = new NextRequest(`http://localhost:3000/api/counselling/referral/${refId}/transfer`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${userAJwt}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+    const res = await transferReferralHandler(req, { params: Promise.resolve({ id: refId }) });
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe('USER_CONSENT_REQUIRED');
+
+    await (admin.from('counselling_referrals' as any) as any).delete().eq('id', refId);
+  });
+
+  it('DENY: malformed or oversized consented contact is rejected', async () => {
+    const { data: ref } = await (admin.from('counselling_referrals' as any) as any).insert({
+      session_id: sessionId,
+      user_id: userAId,
+      referred_by_listener_id: listenerProfileId,
+      partner_id: partnerId,
+      category: 'stress_management',
+      state: 'accepted',
+      user_consented: true,
+      consented_contact: '+919876543210',
+    }).select().single();
+    const refId = (ref as any).id;
+
+    for (const bad of ['', 'not-a-phone', '+91987654321012345678901', { number: '+919876543210' }, ['+919876543210']]) {
+      const req = new NextRequest(`http://localhost:3000/api/counselling/referral/${refId}/transfer`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${userAJwt}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ consentedContact: bad }),
+      });
+      const res = await transferReferralHandler(req, { params: Promise.resolve({ id: refId }) });
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('INVALID_CONSENTED_CONTACT');
+    }
+
+    await (admin.from('counselling_referrals' as any) as any).delete().eq('id', refId);
+  });
+
+  it('ALLOW: owner transfer succeeds and replay returns persisted truth', async () => {
+    // Use a contact digit never used by other fixtures in this file so the
+    // no-leak assertion below cannot match a sibling row.
+    const ownContact = '+919000000014';
+    const { data: ref } = await (admin.from('counselling_referrals' as any) as any).insert({
+      session_id: sessionId,
+      user_id: userAId,
+      referred_by_listener_id: listenerProfileId,
+      partner_id: partnerId,
+      category: 'stress_management',
+      state: 'accepted',
+      user_consented: true,
+      consented_contact: ownContact,
+    }).select().single();
+    const refId = (ref as any).id;
+
+    const first = new NextRequest(`http://localhost:3000/api/counselling/referral/${refId}/transfer`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${userAJwt}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+    const firstRes = await transferReferralHandler(first, { params: Promise.resolve({ id: refId }) });
+    const firstBody = await firstRes.json();
+    expect(firstRes.status).toBe(200);
+    expect(firstBody.state).toBe('transferred');
+
+    const replay = new NextRequest(`http://localhost:3000/api/counselling/referral/${refId}/transfer`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${userAJwt}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+    const replayRes = await transferReferralHandler(replay, { params: Promise.resolve({ id: refId }) });
+    const replayBody = await replayRes.json();
+    expect(replayRes.status).toBe(200);
+    expect(replayBody.state).toBe('transferred');
+    expect(replayBody.idempotentReplay).toBe(true);
+
+    await (admin.from('counselling_referrals' as any) as any).delete().eq('id', refId);
+  });
+
   it('rejects unauthorized user B from accepting user A’s referral with 403', async () => {
     const { data: ref } = await admin.from('counselling_referrals' as any).select('id').eq('user_id', userAId).limit(1).single();
 

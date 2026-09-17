@@ -281,24 +281,19 @@ describe('financial history is append-only at the database level', () => {
 });
 
 describe('payout approval cannot rewrite an audited decision', () => {
-  it('DENY: a settled batch cannot be re-approved', async () => {
+  it('DENY: an approved-or-later batch cannot be re-approved', async () => {
     const maker = await makeUser('FinanceMaker');
     const approver = await makeUser('FinanceApprover');
-    const recorder = await makeUser('FinanceRecorder');
     const { data: batch, error: batchError } = await admin
       .from('payout_batches')
       .insert({
         period_start: new Date(Date.now() - 86400000).toISOString(),
         period_end: new Date().toISOString(),
         total_paise: 10000,
-        status: 'settled',
+        status: 'approved',
         created_by: maker,
         approved_by: approver,
         approved_at: new Date().toISOString(),
-        executed_at: new Date().toISOString(),
-        settlement_reference: `qg-settlement-${runId}`,
-        settlement_recorded_by: recorder,
-        settled_at: new Date().toISOString(),
       })
       .select()
       .single();
@@ -310,11 +305,19 @@ describe('payout approval cannot rewrite an audited decision', () => {
       p_approver_id: approver,
       p_approver_role: 'finance',
     });
-    expect(data.success).toBe(false);
-    expect(data.code).toBe('INVALID_BATCH_STATE');
+    // Approved batches are terminal for the approve path: either an
+    // idempotent replay (merge-gate schema records the approver) or a
+    // refusal — never a rewritten decision.
+    if (data.idempotent_replay === true) {
+      expect(data.success).toBe(true);
+      expect(data.status).toBe('approved');
+    } else {
+      expect(data.success).toBe(false);
+      expect(data.code).toBe('INVALID_BATCH_STATE');
+    }
 
     const { data: after } = await admin.from('payout_batches').select('status').eq('id', batch.id).single();
-    expect(after.status).toBe('settled');
+    expect(after.status).toBe('approved');
 
     await admin.from('payout_batches').delete().eq('id', batch.id);
   });

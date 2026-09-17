@@ -79,6 +79,8 @@ describe('Package 6 — Session Completion, Bayesian Ratings & Blocks', () => {
       languages: ['English'],
       topics: ['work_stress'],
       quality_prior: 4.5,
+      verified_at: new Date().toISOString(),
+      training_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
     } as any).select().single();
     listenerProfileId = (lp as any).id;
 
@@ -276,9 +278,24 @@ describe('Package 6 — Session Completion, Bayesian Ratings & Blocks', () => {
   });
 
   it('rejects duplicate rating on the same session with 409 Conflict', async () => {
-    // Find the session we just rated in previous test
-    const { data: existingRating } = await admin.from('ratings').select('session_id').limit(1).single();
-    const ratedSessionId = (existingRating as any).session_id;
+    // Rate one of THIS suite's ended sessions (user A's), never a stray row
+    // from another suite sharing the local DB.
+    const { data: ownSessions } = await admin
+      .from('sessions')
+      .select('id')
+      .eq('user_id', userAId)
+      .eq('state', 'ended')
+      .order('ended_at', { ascending: false })
+      .limit(10);
+    let ratedSessionId: string | null = null;
+    for (const s of (ownSessions ?? []) as Array<{ id: string }>) {
+      const { data: r } = await admin.from('ratings').select('id').eq('session_id', s.id).maybeSingle();
+      if (r) {
+        ratedSessionId = s.id;
+        break;
+      }
+    }
+    expect(ratedSessionId, 'suite must own a rated session').not.toBeNull();
 
     const rateReq = new NextRequest(`http://localhost:3000/api/sessions/${ratedSessionId}/rating`, {
       method: 'POST',
@@ -293,7 +310,7 @@ describe('Package 6 — Session Completion, Bayesian Ratings & Blocks', () => {
       }),
     });
 
-    const res = await rateSessionHandler(rateReq, { params: Promise.resolve({ id: ratedSessionId }) });
+    const res = await rateSessionHandler(rateReq, { params: Promise.resolve({ id: ratedSessionId as string }) });
     expect(res.status).toBe(409);
     const data = await res.json();
     expect(data.error).toMatch(/duplicate ratings prohibited|already been rated/i);
@@ -316,12 +333,15 @@ describe('Package 6 — Session Completion, Bayesian Ratings & Blocks', () => {
     const blockRes = await blockHandler(blockReq);
     expect(blockRes.status).toBe(201);
 
-    // Ensure listener is available with fresh heartbeat
+    // Ensure listener is available with fresh heartbeat + training.
     await (admin.from('listener_presence') as any).update({
       state: 'available',
       heartbeat_at: new Date().toISOString(),
       current_reservation_id: null,
     }).eq('listener_id', listenerProfileId);
+    await (admin.from('listener_profiles') as any).update({
+      training_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    }).eq('id', listenerProfileId);
 
     // Create a support request for User B
     const { data: req } = await admin.from('support_requests').insert({

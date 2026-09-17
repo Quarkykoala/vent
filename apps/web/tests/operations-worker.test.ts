@@ -331,6 +331,7 @@ describe('operations cron endpoint fails closed', () => {
     const jobNames = body.jobs.map((j: { job: string }) => j.job);
     expect(jobNames).toEqual([
       'expire_offers',
+      'expire_queued_requests',
       'sweep_stale_presence',
       'enforce_session_cap',
       'reconcile_payments',

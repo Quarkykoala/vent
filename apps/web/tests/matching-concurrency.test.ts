@@ -72,6 +72,8 @@ describe('Package 3 — Database Invariants and Matching Concurrency', () => {
         languages: ['English', 'Hindi'],
         topics: ['work_stress', 'anxiety'],
         quality_prior: 4.5,
+        verified_at: new Date().toISOString(),
+        training_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
       } as any)
       .select()
       .single();
@@ -99,6 +101,8 @@ describe('Package 3 — Database Invariants and Matching Concurrency', () => {
         languages: ['English', 'Hindi'],
         topics: ['work_stress', 'anxiety'],
         quality_prior: 4.5,
+        verified_at: new Date().toISOString(),
+        training_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
       } as any)
       .select()
       .single();
@@ -125,12 +129,15 @@ describe('Package 3 — Database Invariants and Matching Concurrency', () => {
   });
 
   it('two concurrent requests racing for one listener: exactly one wins, one remains queued', async () => {
-    // Reset listener 1 presence to available with fresh heartbeat
+    // Reset listener 1 presence to available with fresh heartbeat + training.
     await (admin.from('listener_presence') as any).update({
       state: 'available',
       heartbeat_at: new Date().toISOString(),
       current_reservation_id: null,
     }).eq('listener_id', listener1Id);
+    await (admin.from('listener_profiles') as any).update({
+      training_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    }).eq('id', listener1Id);
 
     // Create two queued support requests
     const { data: req1 } = await admin.from('support_requests').insert({
@@ -191,12 +198,15 @@ describe('Package 3 — Database Invariants and Matching Concurrency', () => {
   });
 
   it('one request racing across multiple listeners: exactly one reservation created', async () => {
-    // Ensure both listeners available
+    // Ensure both listeners available (heartbeat + training fresh).
     await (admin.from('listener_presence') as any).update({
       state: 'available',
       heartbeat_at: new Date().toISOString(),
       current_reservation_id: null,
     }).in('listener_id', [listener1Id, listener2Id]);
+    await (admin.from('listener_profiles') as any).update({
+      training_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    }).in('id', [listener1Id, listener2Id]);
 
     const { data: req } = await admin.from('support_requests').insert({
       user_id: userAId,
@@ -236,12 +246,15 @@ describe('Package 3 — Database Invariants and Matching Concurrency', () => {
   });
 
   it('rematching after decline: retains declined reservation and creates new offer for same request', async () => {
-    // Reset listener 1 and 2
+    // Reset listener 1 and 2 (heartbeat + training fresh).
     await (admin.from('listener_presence') as any).update({
       state: 'available',
       heartbeat_at: new Date().toISOString(),
       current_reservation_id: null,
     }).in('listener_id', [listener1Id, listener2Id]);
+    await (admin.from('listener_profiles') as any).update({
+      training_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    }).in('id', [listener1Id, listener2Id]);
 
     const { data: req } = await admin.from('support_requests').insert({
       user_id: userAId,
@@ -307,6 +320,9 @@ describe('Package 3 — Database Invariants and Matching Concurrency', () => {
       heartbeat_at: new Date().toISOString(),
       current_reservation_id: null,
     }).eq('listener_id', listener1Id);
+    await (admin.from('listener_profiles') as any).update({
+      training_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    }).eq('id', listener1Id);
 
     const { data: req } = await admin.from('support_requests').insert({
       user_id: userAId,
@@ -345,13 +361,17 @@ describe('Package 3 — Database Invariants and Matching Concurrency', () => {
   });
 
   it('rejects matching when presence heartbeat is stale (>30s)', async () => {
-    // Set listener 1 heartbeat to 45 seconds ago
+    // Set listener 1 heartbeat to 45 seconds ago. Training is refreshed so the
+    // stale-heartbeat guard (not the training guard) is what fires.
     const staleTime = new Date(Date.now() - 45000).toISOString();
     await (admin.from('listener_presence') as any).update({
       state: 'available',
       heartbeat_at: staleTime,
       current_reservation_id: null,
     }).eq('listener_id', listener1Id);
+    await (admin.from('listener_profiles') as any).update({
+      training_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    }).eq('id', listener1Id);
 
     const { data: req } = await admin.from('support_requests').insert({
       user_id: userAId,
@@ -373,12 +393,15 @@ describe('Package 3 — Database Invariants and Matching Concurrency', () => {
   });
 
   it('rejects matching when a user block exists between user and listener', async () => {
-    // Reset listener 1 fresh
+    // Reset listener 1 fresh (heartbeat + training so the block guard fires).
     await (admin.from('listener_presence') as any).update({
       state: 'available',
       heartbeat_at: new Date().toISOString(),
       current_reservation_id: null,
     }).eq('listener_id', listener1Id);
+    await (admin.from('listener_profiles') as any).update({
+      training_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    }).eq('id', listener1Id);
 
     // Create block from User A to Listener 1
     await admin.from('blocks').insert({

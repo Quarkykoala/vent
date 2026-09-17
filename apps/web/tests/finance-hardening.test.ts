@@ -195,6 +195,9 @@ describe('Package 8 — Finance authority, refunds & listener liabilities', () =
     expect(endError).toBeNull();
     expect(ended.success).toBe(true);
     earningId = ended.earning_id;
+    // The accrual assertion below needs the merge-gate earnings schema;
+    // fail loudly here instead of with a null-dereference later.
+    expect(earningId, 'atomic_end_session must snapshot a listener earning (merge-gate schema required)').toBeTruthy();
     payoutWindowEnd = new Date(Date.now() + 1000).toISOString();
   });
 

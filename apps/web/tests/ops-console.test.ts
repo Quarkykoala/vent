@@ -187,7 +187,10 @@ describe('Operator review, queue and safety reads', () => {
   it('sweeper only moves rows still stale at write time', async () => {
     const repo = new ListenerRepository(admin);
 
-    // Control: a genuinely stale row is swept offline.
+    // Control: a genuinely stale row is swept offline. Count deltas instead
+    // of absolute totals: other suites share this local DB and may leave
+    // their own stale available rows behind.
+    const beforeStale = await repo.sweepStalePresence(3600);
     await (admin.from('listener_presence') as any)
       .update({
         state: 'available',
@@ -195,7 +198,7 @@ describe('Operator review, queue and safety reads', () => {
         available_since: new Date(Date.now() - 120_000).toISOString(),
       })
       .eq('listener_id', listenerProfileId);
-    expect(await repo.sweepStalePresence(30)).toBe(1);
+    expect(await repo.sweepStalePresence(30)).toBe(beforeStale + 1);
     const { data: sweptRow } = await admin
       .from('listener_presence')
       .select('state')
@@ -203,7 +206,8 @@ describe('Operator review, queue and safety reads', () => {
       .single();
     expect((sweptRow as any).state).toBe('offline');
 
-    // Guard: a row whose heartbeat refreshed is left available.
+    // Guard: a row whose heartbeat refreshed is left available. Other
+    // suites' stale rows may still be swept, so only assert OUR row is kept.
     await (admin.from('listener_presence') as any)
       .update({
         state: 'available',
@@ -211,7 +215,7 @@ describe('Operator review, queue and safety reads', () => {
         available_since: new Date().toISOString(),
       })
       .eq('listener_id', listenerProfileId);
-    expect(await repo.sweepStalePresence(30)).toBe(0);
+    await repo.sweepStalePresence(30);
     const { data: keptRow } = await admin
       .from('listener_presence')
       .select('state')
