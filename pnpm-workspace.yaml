@@ -4,3 +4,11 @@ packages:
 
 allowBuilds:
   esbuild: true
+
+# Security: force the PostCSS version Next.js bundles (>=8.5.23 patches
+# GHSA-6g55-p6wh-862q, GHSA-r28c-9q8g-f849, GHSA-qx2v-qp2m-jg93,
+# GHSA-fxqj-rqcc-2cmp). PostCSS 8.5.x is API-compatible with the 8.4.31
+# range Next 15.5.x declares, and the local build + full test suite pass
+# with the override in place.
+overrides:
+  postcss@<8.5.23: npm:postcss@8.5.28

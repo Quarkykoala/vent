@@ -7,7 +7,7 @@ import { DisclaimerBanner } from '@/components/DisclaimerBanner';
 export const metadata: Metadata = {
   title: 'Venterr — Talk to a Trained Human Listener',
   description:
-    'Need to talk now? Connect anonymously to a vetted trained human listener over private audio in under 3 minutes.',
+    'Need to talk now? Connect pseudonymously to a vetted trained human listener over private audio.',
 };
 
 export default function RootLayout({

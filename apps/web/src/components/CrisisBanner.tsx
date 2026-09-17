@@ -3,8 +3,8 @@ import Link from 'next/link';
 
 export function CrisisBanner() {
   return (
-    <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-2 text-xs md:text-sm text-amber-900 flex items-center justify-between">
-      <div className="flex items-center gap-2">
+    <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-2 text-xs md:text-sm text-amber-900 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
         <span className="font-semibold text-amber-800">In Crisis?</span>
         <span>
           If you are in immediate danger or having thoughts of self-harm, please reach out for emergency support:

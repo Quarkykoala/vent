@@ -16,3 +16,9 @@ export const CancelSupportRequestSchema = z.object({
   requestId: z.string().uuid(),
   reason: z.string().max(100).optional(),
 });
+
+export const CancelSupportRequestBodySchema = z.object({
+  reason: z.string().max(100).optional(),
+});
+
+export type CancelSupportRequestInput = z.infer<typeof CancelSupportRequestSchema>;
