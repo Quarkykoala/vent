@@ -137,5 +137,20 @@ drop function if exists public.atomic_approve_payout_batch(uuid, uuid, text);
 Reverting removes append-only enforcement on financial history. Roll forward
 instead.
 
+### Reverting 20260916000001_launch_hardening.sql:
+```sql
+-- Forward-only in production. Reverse order for local/staging emergency use:
+alter table if exists public.sessions drop constraint if exists sessions_end_reason_check;
+drop index if exists public.idx_support_requests_queued_expiry;
+drop function if exists public.atomic_expire_queued_requests(integer);
+drop function if exists public.atomic_cancel_support_request(uuid, uuid);
+drop function if exists public.atomic_block_session_listener(uuid, uuid);
+-- atomic_reserve_match / atomic_end_session / atomic_expire_session_cap /
+-- atomic_capture_payment_webhook: re-apply the previous bodies from
+-- 20260903000002, 20260913000001, 20260912000002 and 20260912000001, then
+-- re-run the ACL sweep from 20260912000001 so PUBLIC EXECUTE stays off.
+```
+Reverting reintroduces five verified defects — untrained-listener reservation, disputed end-reason vocabulary, stranded queued requests, silent capture-without-entitlement, and no server-owned cancel/block path. Roll forward instead.
+
 ## Production Roll-Forward Policy
 In production, never run destructive DROPs. Always apply a compensating forward migration with pre-tested data preservation.
