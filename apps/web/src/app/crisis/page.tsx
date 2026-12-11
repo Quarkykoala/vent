@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 export const metadata = {
   title: 'Crisis & Emergency Resources — Venterr',
-  description: 'Verified 24/7 mental health emergency helplines in India.',
+  description: '24/7 mental health emergency helplines in India.',
 };
 
 export default function CrisisPage() {
@@ -21,13 +21,6 @@ export default function CrisisPage() {
       availability: '24 Hours, 7 Days a week',
       languages: 'Pan-India Emergency',
       description: 'All-in-one emergency service for police, medical, and immediate life-safety emergencies.',
-    },
-    {
-      name: 'KIRAN Mental Health Helpline',
-      number: '1800-599-0019',
-      availability: '24 Hours, 7 Days a week',
-      languages: '13 Languages',
-      description: 'Ministry of Social Justice and Empowerment helpline for psychological support and crisis management.',
     },
     {
       name: 'Vandrevala Foundation',
@@ -85,7 +78,7 @@ export default function CrisisPage() {
       </div>
 
       <div className="mt-8 p-4 bg-slate-100 rounded-xl text-center text-xs text-slate-500">
-        <p>Verified according to SOP Section C2. Last verified: 2026-09-01 by Clinical Operations.</p>
+        <p>Resource list pending first clinical verification (SOP Section C2).</p>
       </div>
     </div>
   );

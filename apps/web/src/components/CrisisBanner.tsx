@@ -15,7 +15,7 @@ export function CrisisBanner() {
         href="/crisis"
         className="underline font-semibold hover:text-amber-950 whitespace-nowrap ml-4"
       >
-        Verified Crisis Resources →
+        Crisis Resources →
       </Link>
     </div>
   );

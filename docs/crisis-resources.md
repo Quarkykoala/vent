@@ -12,9 +12,12 @@ depends on analytics or AI.
 | Tele-MANAS (National Tele Mental Health Programme, Govt. of India) | **14416** (also 1800 891 4416) | tele-manas.mohfw.gov.in / MoHFW — re-verify at each check |
 | India emergency (ERSS) | **112** | Govt. of India Emergency Response Support System — re-verify at each check |
 
-The `/crisis` page additionally lists KIRAN (1800-599-0019) and Vandrevala
-Foundation (+91 9999 666 555) as listed in code; they are covered by the same
-monthly verification. This document asserts no new numbers and no clinical
+The `/crisis` page additionally lists Vandrevala Foundation (+91 9999 666 555)
+as listed in code; it is covered by the same monthly verification. KIRAN
+(1800-599-0019) was removed from the page on 2026-11-17: the Government of
+India announced its merger into Tele-MANAS on 2024-02-15 (PIB PRID 2006265),
+and its current reachability is unverified. The page footer states that
+verification is pending until this log has a real entry. This document asserts no new numbers and no clinical
 language — it only assigns ownership and the log.
 
 ## Ownership
