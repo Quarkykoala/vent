@@ -66,7 +66,6 @@ export class UserRepository {
 
     const { data, error } = await this.client
       .from('users')
-      // @ts-expect-error Supabase strict typing on insert overload
       .insert(insertPayload)
       .select()
       .single();
