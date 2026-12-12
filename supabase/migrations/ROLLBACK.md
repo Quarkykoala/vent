@@ -11,6 +11,11 @@ drop function if exists public.create_safety_case_atomic(uuid, uuid, text, text,
 drop table if exists public.safety_alert_deliveries cascade;
 ```
 
+### Reverting 20260902000003_atomic_payment_capture_rpc.sql:
+```sql
+drop function if exists public.capture_payment_webhook(text, text, text, bigint, text, uuid);
+```
+
 ### Reverting 20260902000002_rls_policies.sql:
 ```sql
 drop policy if exists "payments_select_own" on public.payments;

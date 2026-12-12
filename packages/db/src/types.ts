@@ -34,6 +34,7 @@ export interface Database {
           status?: 'active' | 'suspended' | 'deletion_pending' | 'deleted';
           created_at?: string;
         };
+        Relationships: [];
       };
       listener_profiles: {
         Row: {
@@ -75,6 +76,7 @@ export interface Database {
           quality_prior?: number;
           created_at?: string;
         };
+        Relationships: [];
       };
       listener_presence: {
         Row: {
@@ -101,6 +103,7 @@ export interface Database {
           current_reservation_id?: string | null;
           version?: number;
         };
+        Relationships: [];
       };
       support_requests: {
         Row: {
@@ -145,6 +148,7 @@ export interface Database {
           expires_at?: string | null;
           idempotency_key?: string;
         };
+        Relationships: [];
       };
       match_reservations: {
         Row: {
@@ -180,6 +184,7 @@ export interface Database {
           expires_at?: string;
           accepted_at?: string | null;
         };
+        Relationships: [];
       };
       sessions: {
         Row: {
@@ -218,6 +223,7 @@ export interface Database {
           duration_seconds?: number | null;
           end_reason?: string | null;
         };
+        Relationships: [];
       };
       ratings: {
         Row: {
@@ -247,6 +253,7 @@ export interface Database {
           reason_tags?: string[];
           created_at?: string;
         };
+        Relationships: [];
       };
       blocks: {
         Row: {
@@ -267,6 +274,7 @@ export interface Database {
           reason_code?: string | null;
           created_at?: string;
         };
+        Relationships: [];
       };
       payments: {
         Row: {
@@ -305,6 +313,7 @@ export interface Database {
           created_at?: string;
           captured_at?: string | null;
         };
+        Relationships: [];
       };
       ledger_entries: {
         Row: {
@@ -340,6 +349,7 @@ export interface Database {
           reference_id?: string;
           created_at?: string;
         };
+        Relationships: [];
       };
       safety_cases: {
         Row: {
@@ -381,6 +391,7 @@ export interface Database {
           resolved_at?: string | null;
           resolution_code?: string | null;
         };
+        Relationships: [];
       };
       audit_events: {
         Row: {
@@ -416,6 +427,7 @@ export interface Database {
           ip_hash?: string | null;
           created_at?: string;
         };
+        Relationships: [];
       };
       safety_alert_deliveries: {
         Row: {
@@ -474,7 +486,24 @@ export interface Database {
           response?: Json;
           created_at?: string;
         };
+        Relationships: [];
       };
     };
+    Views: Record<string, never>;
+    Functions: {
+      capture_payment_webhook: {
+        Args: {
+          p_idempotency_key: string;
+          p_provider_order_id: string;
+          p_provider_payment_id: string;
+          p_amount_paise: number;
+          p_currency: string;
+          p_ledger_event_id: string;
+        };
+        Returns: Json;
+      };
+    };
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
   };
 }

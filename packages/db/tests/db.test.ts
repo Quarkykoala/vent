@@ -107,5 +107,46 @@ describe('Database Client & Schema Invariants', () => {
       expect(sql).not.toContain('grant select on public.ledger_entries to authenticated');
       expect(sql).not.toContain('grant select on public.audit_events to authenticated');
     });
+
+    it('verifies atomic payment capture RPC migration enforces locking, idempotency, balanced ledger, and service_role-only execute', () => {
+      const rpcMigrationPath = path.resolve(
+        process.cwd(),
+        '../../supabase/migrations/20260902000003_atomic_payment_capture_rpc.sql'
+      );
+      expect(fs.existsSync(rpcMigrationPath)).toBe(true);
+
+      const sql = fs.readFileSync(rpcMigrationPath, 'utf8');
+
+      // Single transactional Postgres RPC
+      expect(sql).toContain('create or replace function public.capture_payment_webhook(');
+      expect(sql).toContain('language plpgsql');
+      expect(sql).toContain('security definer');
+      expect(sql).toContain('set search_path = public');
+
+      // Idempotency claiming and row-level locking
+      expect(sql).toContain('insert into public.idempotency_keys');
+      expect(sql).toContain('on conflict (key) do nothing');
+      expect(sql).toContain('for update;');
+
+      // UTC timestamps and balanced double-entry ledger referencing internal payments.id
+      expect(sql).toContain("timezone('utc', now())");
+      expect(sql).toContain("'cash_pg_clearing'");
+      expect(sql).toContain("'customer_service_revenue'");
+      expect(sql).toContain('v_payment.id');
+
+      // Service-role only EXECUTE permissions
+      expect(sql).toContain(
+        'revoke all on function public.capture_payment_webhook(text, text, text, bigint, text, uuid) from public;'
+      );
+      expect(sql).toContain(
+        'revoke all on function public.capture_payment_webhook(text, text, text, bigint, text, uuid) from anon;'
+      );
+      expect(sql).toContain(
+        'revoke all on function public.capture_payment_webhook(text, text, text, bigint, text, uuid) from authenticated;'
+      );
+      expect(sql).toContain(
+        'grant execute on function public.capture_payment_webhook(text, text, text, bigint, text, uuid) to service_role;'
+      );
+    });
   });
 });
