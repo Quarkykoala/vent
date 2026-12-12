@@ -31,7 +31,7 @@ jobs:
           # Ensure no private keys or committed secrets exist in working tree
           ! grep -r "BEGIN RSA [P]RIVATE KEY" . --exclude-dir=node_modules --exclude-dir=.git
           ! grep -r "BEGIN [P]RIVATE KEY" . --exclude-dir=node_modules --exclude-dir=.git
-          ! grep -r "rzp_live[_]" . --exclude-dir=node_modules --exclude-dir=.git
+          ! grep -r "rzp_[l]ive_" . --exclude-dir=node_modules --exclude-dir=.git
 
       - name: Typecheck
         run: pnpm typecheck

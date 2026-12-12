@@ -429,6 +429,45 @@ export interface Database {
         };
         Relationships: [];
       };
+      safety_alert_deliveries: {
+        Row: {
+          id: string;
+          safety_case_id: string;
+          channel: 'primary_sms' | 'ops_dashboard' | 'backup_pager';
+          status: 'queued' | 'delivered' | 'failed';
+          attempts: number;
+          provider_message_id: string | null;
+          last_error_code: string | null;
+          created_at: string;
+          updated_at: string;
+          delivered_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          safety_case_id: string;
+          channel: 'primary_sms' | 'ops_dashboard' | 'backup_pager';
+          status?: 'queued' | 'delivered' | 'failed';
+          attempts?: number;
+          provider_message_id?: string | null;
+          last_error_code?: string | null;
+          created_at?: string;
+          updated_at?: string;
+          delivered_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          safety_case_id?: string;
+          channel?: 'primary_sms' | 'ops_dashboard' | 'backup_pager';
+          status?: 'queued' | 'delivered' | 'failed';
+          attempts?: number;
+          provider_message_id?: string | null;
+          last_error_code?: string | null;
+          created_at?: string;
+          updated_at?: string;
+          delivered_at?: string | null;
+        };
+        Relationships: [];
+      };
       idempotency_keys: {
         Row: {
           key: string;
