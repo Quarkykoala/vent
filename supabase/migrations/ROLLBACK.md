@@ -3,6 +3,14 @@
 ## Invariant
 Migrations are immutable once deployed to production. If an emergency rollback is required in staging or local development, execute the reverse steps in inverse chronological order:
 
+### Reverting 20260903000001_safety_atomic_rpcs_and_outbox.sql:
+```sql
+drop function if exists public.resolve_safety_case_atomic(uuid, uuid, text, text);
+drop function if exists public.acknowledge_safety_case_atomic(uuid, uuid, text);
+drop function if exists public.create_safety_case_atomic(uuid, uuid, text, text, text[], text, text[]);
+drop table if exists public.safety_alert_deliveries cascade;
+```
+
 ### Reverting 20260902000002_rls_policies.sql:
 ```sql
 drop policy if exists "payments_select_own" on public.payments;
