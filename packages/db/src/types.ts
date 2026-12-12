@@ -466,6 +466,7 @@ export interface Database {
           updated_at?: string;
           delivered_at?: string | null;
         };
+        Relationships: [];
       };
       idempotency_keys: {
         Row: {
