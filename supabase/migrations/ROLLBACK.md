@@ -3,6 +3,11 @@
 ## Invariant
 Migrations are immutable once deployed to production. If an emergency rollback is required in staging or local development, execute the reverse steps in inverse chronological order:
 
+### Reverting 20260902000003_atomic_payment_capture_rpc.sql:
+```sql
+drop function if exists public.capture_payment_webhook(text, text, text, bigint, text, uuid);
+```
+
 ### Reverting 20260902000002_rls_policies.sql:
 ```sql
 drop policy if exists "payments_select_own" on public.payments;
