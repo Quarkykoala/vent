@@ -17,11 +17,9 @@ import {
   type SafetyCaseSeverityType,
   type SafetyOperationalErrorEvent,
   type SafetyReasonCode,
-  type UserRoleType,
 } from '@vent/domain';
 import {
   authService,
-  MockAuthService,
   type AuthSession,
 } from '@/features/auth/auth-service';
 
@@ -49,8 +47,6 @@ export interface SafetyRuntimeDependencies {
   enqueueAlertDispatch(payload: SafetyAlertEnqueuePayload): Promise<void>;
   reportOperationalError(event: SafetyOperationalErrorEvent): void;
 }
-
-const VALID_ROLES = new Set<string>(Object.values(UserRole));
 
 export function reportSafetyOperationalError(
   event: SafetyOperationalErrorEvent
@@ -129,61 +125,7 @@ export async function authenticateSafetyRequest(
     return null;
   }
 
-  if (authService instanceof MockAuthService) {
-    const mockSession = authService.getSession(token);
-    if (mockSession) {
-      return mockSession;
-    }
-  }
-
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !supabaseServiceRoleKey) {
-    return null;
-  }
-
-  try {
-    const admin = createSupabaseAdminClient({
-      supabaseUrl,
-      supabaseServiceRoleKey,
-    });
-
-    const { data, error } = await admin.auth.getUser(token);
-    if (error || !data?.user) {
-      return null;
-    }
-
-    const authUser = data.user;
-    const rawRole = authUser.app_metadata?.role;
-    const role: UserRoleType =
-      typeof rawRole === 'string' && VALID_ROLES.has(rawRole)
-        ? (rawRole as UserRoleType)
-        : UserRole.USER;
-    const mfaVerified = authUser.app_metadata?.mfa_verified === true;
-
-    const { data: userRow, error: userError } = await admin
-      .from('users')
-      .select('id, handle')
-      .eq('auth_user_id', authUser.id)
-      .maybeSingle();
-
-    if (userError || !userRow) {
-      return null;
-    }
-
-    const typedRow = userRow as unknown as { id: string; handle: string };
-
-    return {
-      userId: typedRow.id,
-      authUserId: authUser.id,
-      handle: typedRow.handle,
-      role,
-      token,
-      mfaVerified,
-    };
-  } catch {
-    return null;
-  }
+  return authService.getSession(token);
 }
 
 async function defaultEnqueueAlertDispatch(

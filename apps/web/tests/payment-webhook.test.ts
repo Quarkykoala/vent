@@ -12,6 +12,8 @@ import {
   type PaymentOrderRepository,
 } from '../src/features/payments/payment-handlers';
 import { POST as webhookRoutePOST } from '../src/app/api/webhooks/razorpay/route';
+import { POST as paymentOrdersRoutePOST } from '../src/app/api/payments/orders/route';
+import { MockAuthService } from './helpers/mock-auth-service';
 import {
   PaymentCaptureRejectedError,
   type CapturePaymentWebhookParams,
@@ -634,6 +636,58 @@ describe('Phase 3 — Fail-Closed Payment Webhooks, Atomic Capture & Ledger Inva
 
         expect(() => assertLedgerBalanced(journal)).not.toThrow();
       }
+    });
+  });
+
+  describe('Payment Order Auth Fail-Closed & DI', () => {
+    it('rejects forged mock_jwt_* bearer token on POST /api/payments/orders with HTTP 401 before payload validation', async () => {
+      const req = new NextRequest('http://localhost:3000/api/payments/orders', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer mock_jwt_usr_000001',
+        },
+        body: JSON.stringify({}),
+      });
+
+      const res = await paymentOrdersRoutePOST(req);
+      expect(res.status).toBe(401);
+    });
+
+    it('supports explicit MockAuthService injection via PaymentOrdersHandlerDeps.resolveUserId', async () => {
+      const mockAuth = new MockAuthService();
+      const { session } = await mockAuth.verifyOtp({
+        phone: '+919000000001',
+        code: '123456',
+        ageConfirmed: true,
+      });
+      const store = new TransactionalPaymentStore();
+
+      const req = new NextRequest('http://localhost:3000/api/payments/orders', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({
+          requestId: '550e8400-e29b-41d4-a716-446655440000',
+        }),
+      });
+
+      const res = await handleCreatePaymentOrderPost(req, {
+        repository: store,
+        resolveUserId: async (r) => {
+          const authHeader = r.headers.get('authorization');
+          if (!authHeader?.startsWith('Bearer ')) return null;
+          const s = await mockAuth.getSession(authHeader.slice('Bearer '.length));
+          return s?.userId ?? null;
+        },
+      });
+
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as { amountPaise: number; orderId: string };
+      expect(body.amountPaise).toBe(19900);
+      expect(store.payments.has(body.orderId)).toBe(true);
     });
   });
 });

@@ -38,6 +38,7 @@ import {
   type SafetyRepositoryLike,
 } from '../src/features/safety/safety-service';
 import type { AuthSession } from '../src/features/auth/auth-service';
+import { MockAuthService } from './helpers/mock-auth-service';
 
 const SESSION_ID = '550e8400-e29b-41d4-a716-446655440000';
 const IDEMPOTENCY_KEY = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
@@ -733,6 +734,62 @@ describe('Phase 7 — Web Safety API Validation & Atomic Persistence', () => {
       expect(byChannel.get('backup_pager')?.status).toBe('delivered');
       expect(byChannel.get('backup_pager')?.provider_message_id).toBe('pager-1');
       expect(errors).toHaveLength(3);
+    });
+  });
+
+  describe('Safety Auth Fail-Closed & DI', () => {
+    it('rejects forged mock_jwt_* bearer token on POST /api/safety-cases with HTTP 401 before payload validation', async () => {
+      resetSafetyRuntimeDependenciesForTesting();
+
+      const req = new NextRequest('http://localhost:3000/api/safety-cases', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer mock_jwt_usr_000001',
+        },
+        body: JSON.stringify({}),
+      });
+
+      const res = await createSafetyCase(req);
+      expect(res.status).toBe(401);
+    });
+
+    it('supports explicit MockAuthService injection via setSafetyRuntimeDependenciesForTesting', async () => {
+      const mockAuth = new MockAuthService();
+      const { session } = await mockAuth.verifyOtp({
+        phone: '+919000000001',
+        code: '123456',
+        ageConfirmed: true,
+      });
+
+      setSafetyRuntimeDependenciesForTesting({
+        authenticate: async (req) => {
+          const authHeader = req.headers.get('authorization');
+          if (!authHeader?.startsWith('Bearer ')) return null;
+          return mockAuth.getSession(authHeader.slice('Bearer '.length));
+        },
+        getRepository: () => store,
+        enqueueAlertDispatch: async () => {},
+        reportOperationalError: () => {},
+      });
+
+      const req = new NextRequest('http://localhost:3000/api/safety-cases', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({
+          sessionId: SESSION_ID,
+          severity: 'emergency',
+          reasonCodes: ['self_harm_risk'],
+          idempotencyKey: IDEMPOTENCY_KEY,
+        }),
+      });
+
+      // Authenticated as the mock user (not a participant in SESSION_ID), so reaches 403 rather than 401
+      const res = await createSafetyCase(req);
+      expect(res.status).toBe(403);
     });
   });
 });
