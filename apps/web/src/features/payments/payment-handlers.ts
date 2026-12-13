@@ -9,7 +9,7 @@ import {
   type CapturePaymentWebhookParams,
   type CapturePaymentWebhookResult,
 } from '@vent/db';
-import { authService, MockAuthService } from '../auth/auth-service';
+import { authService } from '../auth/auth-service';
 import {
   PaymentWebhookProcessor,
   defaultPaymentOperationalLogger,
@@ -149,40 +149,8 @@ async function defaultResolveAuthenticatedUserId(req: NextRequest): Promise<stri
     return null;
   }
 
-  if (authService instanceof MockAuthService) {
-    const session = authService.getSession(token);
-    if (session) {
-      return session.userId;
-    }
-  }
-
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!supabaseUrl || !supabaseServiceRoleKey) {
-    return null;
-  }
-
-  const adminClient = createSupabaseAdminClient({
-    supabaseUrl,
-    supabaseServiceRoleKey,
-  });
-
-  const { data: authData, error: authError } = await adminClient.auth.getUser(token);
-  if (authError || !authData.user) {
-    return null;
-  }
-
-  const { data: userRow, error: userError } = await adminClient
-    .from('users')
-    .select('id')
-    .eq('auth_user_id', authData.user.id)
-    .maybeSingle();
-
-  if (userError || !userRow) {
-    return null;
-  }
-
-  return userRow.id;
+  const session = await authService.getSession(token);
+  return session?.userId ?? null;
 }
 
 export interface PaymentOrdersHandlerDeps {
