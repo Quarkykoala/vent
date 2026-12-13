@@ -15,8 +15,102 @@ export type SessionRow = Database['public']['Tables']['sessions']['Row'];
 export type RatingRow = Database['public']['Tables']['ratings']['Row'];
 export type BlockRow = Database['public']['Tables']['blocks']['Row'];
 
+export interface SessionTokenParticipation {
+  sessionExists: boolean;
+  isParticipant: boolean;
+  participantRole: 'user' | 'listener' | null;
+  sessionState: string | null;
+  roomName: string | null;
+}
+
 export class SessionRepository {
   constructor(private client: TypedSupabaseClient) {}
+
+  async verifySessionParticipant(params: {
+    sessionId: string;
+    userId: string;
+  }): Promise<SessionTokenParticipation> {
+    const rawClient = this.client as unknown as {
+      from: (table: string) => {
+        select: (cols: string) => {
+          eq: (col: string, val: string) => {
+            maybeSingle: () => Promise<{
+              data: Record<string, unknown> | null;
+              error: { message: string } | null;
+            }>;
+          };
+        };
+      };
+    };
+
+    const { data: session, error: sessionError } = await rawClient
+      .from('sessions')
+      .select('id, user_id, listener_id, state, room_name')
+      .eq('id', params.sessionId)
+      .maybeSingle();
+
+    if (sessionError) {
+      throw new Error(`Failed to verify session participation: ${sessionError.message}`);
+    }
+
+    if (!session) {
+      return {
+        sessionExists: false,
+        isParticipant: false,
+        participantRole: null,
+        sessionState: null,
+        roomName: null,
+      };
+    }
+
+    const sessionState = typeof session.state === 'string' ? session.state : null;
+    const roomName =
+      typeof session.room_name === 'string' && session.room_name.trim().length > 0
+        ? session.room_name
+        : null;
+
+    if (session.user_id === params.userId) {
+      return {
+        sessionExists: true,
+        isParticipant: true,
+        participantRole: 'user',
+        sessionState,
+        roomName,
+      };
+    }
+
+    const listenerProfileId =
+      typeof session.listener_id === 'string' ? session.listener_id : null;
+    if (listenerProfileId) {
+      const { data: listenerProfile, error: listenerError } = await rawClient
+        .from('listener_profiles')
+        .select('id, user_id')
+        .eq('id', listenerProfileId)
+        .maybeSingle();
+
+      if (listenerError) {
+        throw new Error(`Failed to verify listener participation: ${listenerError.message}`);
+      }
+
+      if (listenerProfile && listenerProfile.user_id === params.userId) {
+        return {
+          sessionExists: true,
+          isParticipant: true,
+          participantRole: 'listener',
+          sessionState,
+          roomName,
+        };
+      }
+    }
+
+    return {
+      sessionExists: true,
+      isParticipant: false,
+      participantRole: null,
+      sessionState,
+      roomName: null,
+    };
+  }
 
   async createSession(params: {
     requestId: string;
