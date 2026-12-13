@@ -1,7 +1,13 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { generateWeeklyPayoutProposal } from '@vent/domain';
+import { requireFinanceAuth } from '@/lib/auth/finance-guard';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireFinanceAuth(req, 'canApprovePayouts');
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   const proposal = generateWeeklyPayoutProposal({
     sessions: [
       {
